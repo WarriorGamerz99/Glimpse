@@ -180,4 +180,6 @@ const media = {
   }
 };
 
-return { auth, profiles, db, media };
+window.GlimpseBackend = (() => {
+  return { auth, profiles, db, media };
+})();

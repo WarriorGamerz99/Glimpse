@@ -53,27 +53,27 @@ if (!sb) addEventListener('storage', e => { if (e.key === DB) emit(); });
 
 // --- AUTH ---
 const auth = {
-  async signIn(emailOrId, password) {
+  async signIn(usernameOrId, password) {
     if (sb && password) {
-      const { data, error } = await sb.auth.signInWithPassword({ email: emailOrId, password });
+      const { data, error } = await sb.auth.signInWithPassword({ email: usernameOrId, password });
       if (error) throw error;
       return data.user.id;
     }
     // Local fallback sign-in
-    const id = emailOrId || uid();
+    const id = usernameOrId || uid();
     const accs = json('glimpse.accounts', []);
     if (!accs.includes(id)) local.setItem('glimpse.accounts', JSON.stringify([...accs, id]));
     session.setItem('glimpse.user', id); local.setItem('glimpse.last', id);
     return id;
   },
-  async signUp(email, password, username) {
+  async signUp(username, password) {
     if (sb) {
-      const { data, error } = await sb.auth.signUp({ email, password });
+      const { data, error } = await sb.auth.signUp({ email: username, password });
       if (error) throw error;
-      if (!data.user) throw new Error('Check your email for a confirmation link.');
+      if (!data.user) throw new Error('Sign up failed.');
       const id = data.user.id;
       // Create initial profile
-      const { error: pErr } = await sb.from('profiles').insert({ id, username, email, uat: Date.now() });
+      const { error: pErr } = await sb.from('profiles').insert({ id, username, uat: Date.now() });
       if (pErr) throw pErr;
       return id;
     }

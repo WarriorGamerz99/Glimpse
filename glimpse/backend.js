@@ -1,6 +1,10 @@
 /* Glimpse backend layer. The app talks only to window.GlimpseBackend.
    Supports Supabase for cloud sync and Auth, with local storage fallback. */
 
+/* Everything lives inside this function so names such as uid, db and media
+   stay private and cannot clash with the page's own script. */
+window.GlimpseBackend = (() => {
+
 /* CONFIG: Paste your Supabase project URL and PUBLIC (anon) key here.
    Never paste your service_role (secret) key in the frontend. */
 const SUPABASE_URL = 'https://vqysggwgectzxsqjwfky.supabase.co';
@@ -48,8 +52,44 @@ if (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase) {
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 }
 
-const emit = () => (sb ? Promise.resolve() : hydrateLocal()).then(() => subs.forEach(f => f()));
+const emit = () => hydrateLocal().then(() => subs.forEach(f => f()));
 if (!sb) addEventListener('storage', e => { if (e.key === DB) emit(); });
+
+// --- CLOUD HELPERS ---
+// Supabase reports failures in the result instead of throwing, so surface them.
+const check = ({ data, error }) => { if (error) throw error; return data; };
+const TABLES = { people: 'profiles', posts: 'posts', comments: 'comments', chats: 'chats' };
+const tableFor = path => { const [root, , sub] = path.split('/'); return sub === 'msgs' ? 'messages' : TABLES[root]; };
+
+// The app and the profiles table use different names for two fields.
+const PROFILE_FIELDS = ['bio', 'follows', 'likes', 'saved', 'seen', 'read', 'dnd', 'sleep', 'from', 'to', 'uat'];
+const declinedKey = id => 'glimpse.declined.' + id;
+const toProfile = (id, p, email) => {
+  const row = { id, email, username: p.uname, close_friends: p.close || [] };
+  for (const k of PROFILE_FIELDS) if (p[k] !== undefined) row[k] = p[k];
+  return row;
+};
+// Declined friend requests have no column, so they are remembered on this device.
+const fromProfile = ({ username, close_friends, email, ...p }) =>
+  ({ ...p, uname: username, close: close_friends || [], declined: json(declinedKey(p.id), []) });
+
+async function readCloud(path) {
+  const table = tableFor(path);
+  if (table === 'messages') return check(await sb.from(table).select('*').eq('chat', path.split('/')[1]));
+  const data = check(await sb.from(table).select('*'));
+  if (table === 'profiles') return data.map(fromProfile);
+  if (table === 'chats') {
+    // Chat previews come from the newest message in each chat.
+    const last = {};
+    for (const m of check(await sb.from('messages').select('*').order('t', { ascending: false }).limit(500)))
+      last[m.chat] ??= { by: m.by, t: m.t, text: m.share ? 'Shared a reel or post' : m.text };
+    return data.map(c => ({ ...c, last: last[c.id] }));
+  }
+  return data;
+}
+
+const watchers = new Set();
+const refresh = table => watchers.forEach(w => { if (w.tables.includes(table)) w.load(); });
 
 // --- AUTH ---
 const auth = {
@@ -80,10 +120,7 @@ const auth = {
     throw new Error('Supabase not configured for sign up.');
   },
   async currentUser() {
-    if (sb) {
-      const { data: { user} } = await sb.auth.getUser();
-      if (user) return user.id;
-    }
+    if (sb) return check(await sb.auth.getSession()).session?.user.id || null;
     const s = session.getItem('glimpse.user'); if (s === 'OUT') return null;
     const id = s || local.getItem('glimpse.last');
     const accs = json('glimpse.accounts', []);
@@ -91,69 +128,63 @@ const auth = {
     return accs.length ? null : auth.signIn();
   },
   async signOut() {
-    if (sb) await sb.auth.signOut();
+    if (sb) return void check(await sb.auth.signOut());
     session.setItem('glimpse.user', 'OUT'); local.removeItem('glimpse.last');
   },
-  async accounts() { return json('glimpse.accounts', []); }
+  async accounts() { return sb ? [] : json('glimpse.accounts', []); }
 };
 
 // --- DATABASE ---
 const db = {
-  subscribe(path, cb) {
+  subscribe(path, cb, onError = () => {}) {
     if (sb) {
-      const table = path === 'people' ? 'profiles' : path.split('/')[0];
-      const fetch = async () => {
-        let q = sb.from(table).select('*');
-        if (path.includes('/')) {
-          const [p, id, sub] = path.split('/');
-          if (sub === 'msgs') q = sb.from('messages').select('*').eq('chat', id);
-          else q = q.eq('id', id);
-        }
-        const { data } = await q;
-        cb(data ? data.map(d => ({ ...d, id: d.id.toString() })) : []);
+      const table = tableFor(path);
+      let live = true, latest = 0;
+      const load = async () => {
+        const n = ++latest;
+        try { const data = await readCloud(path); if (live && n === latest) cb(data); }
+        catch (e) { if (live && n === latest) onError(e); }
       };
-      const sub = sb.channel(`public:${table}`).on('postgres_changes', { event: '*', schema: 'public', table }, fetch).subscribe();
-      fetch();
-      return () => sb.removeChannel(sub);
+      const watcher = { tables: table === 'chats' ? ['chats', 'messages'] : [table], load };
+      watchers.add(watcher);
+      const channel = sb.channel('glimpse:' + uid());
+      watcher.tables.forEach(t => channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, load));
+      channel.subscribe();
+      load();
+      return () => { live = false; watchers.delete(watcher); sb.removeChannel(channel); };
     }
-    const f = () => cb(rows(path)); subs.add(f); (sb ? Promise.resolve() : hydrateLocal()).then(f);
+    const f = () => cb(rows(path)); subs.add(f); hydrateLocal().then(f);
     return () => subs.delete(f);
   },
   async set(path, doc) {
-    if (sb) {
-      const [table, id, sub] = path.split('/');
-      let data = { ...doc }; if (id) data.id = id;
-      if (table === 'people') return sb.from('profiles').upsert(data);
-      if (table === 'posts') return sb.from('posts').upsert(data);
-      if (table === 'comments') return sb.from('comments').upsert(data);
-      if (table === 'chats') {
-        if (sub === 'msgs') {
-          const mid = path.split('/')[3];
-          return sb.from('messages').upsert({ ...doc, id: mid, chat: id });
-        }
-        return sb.from('chats').upsert(data);
-      }
+    if (!sb) return writeLocal(d => { d[path] = doc; });
+    const [, id, , msgId] = path.split('/'), table = tableFor(path);
+    if (table === 'profiles') {
+      const { session: active } = check(await sb.auth.getSession());
+      if (!active) throw new Error('You are logged out.');
+      local.setItem(declinedKey(id), JSON.stringify(doc.declined || []));
+      check(await sb.from(table).upsert(toProfile(id, doc, active.user.email)));
+    } else if (table === 'chats') {
+      if (doc.last) return; // preview update only; see readCloud
+      check(await sb.from(table).upsert({ ...doc, id }));
+    } else if (table === 'messages') {
+      check(await sb.from(table).insert({ ...doc, id: msgId, chat: id }));
+    } else {
+      check(await sb.from(table).insert({ ...doc, id }));
     }
-    return writeLocal(d => { d[path] = doc; });
+    refresh(table);
   },
   async remove(path) {
-    if (sb) {
-      const [table, id, sub] = path.split('/');
-      if (table === 'people') return sb.from('profiles').delete().eq('id', id);
-      if (table === 'posts') return sb.from('posts').delete().eq('id', id);
-      if (table === 'comments') return sb.from('comments').delete().eq('id', id);
-      if (table === 'chats') {
-        if (sub === 'msgs') return sb.from('messages').delete().eq('id', path.split('/')[3]);
-        return sb.from('chats').delete().eq('id', id);
-      }
-    }
-    return writeLocal(d => { delete d[path]; });
+    if (!sb) return writeLocal(d => { delete d[path]; });
+    const [, id, , msgId] = path.split('/'), table = tableFor(path);
+    check(await sb.from(table).delete().eq('id', msgId || id));
+    refresh(table);
   }
 };
 
 // --- PROFILES ---
 const profiles = {
-  subscribe: cb => db.subscribe('people', cb),
+  subscribe: (cb, onError) => db.subscribe('people', cb, onError),
   save: (id, profile) => db.set('people/' + id, profile)
 };
 
@@ -163,8 +194,7 @@ const media = {
   async upload(blob) {
     const id = uid();
     if (sb) {
-      const { error } = await sb.storage.from('media').upload(id, blob);
-      if (error) throw error;
+      check(await sb.storage.from('media').upload(id, blob));
       return id;
     }
     const d = await idb;
@@ -180,6 +210,5 @@ const media = {
   }
 };
 
-window.GlimpseBackend = (() => {
-  return { auth, profiles, db, media };
+return { cloud: !!sb, auth, profiles, db, media };
 })();

@@ -56,9 +56,11 @@ html.snap{scroll-snap-type:y proximity}.reel{scroll-snap-align:start;scroll-marg
 </style>
 </head>
 <body>
-<header><h1>Glimpse</h1><div class="row" id="tools">
-    <button id="authBtn">Log in</button>
+<header><h1>Glimpse</h1><div class="row">
+  <button class="go" id="authBtn" hidden>Log in</button>
+  <div class="row" id="tools"><button data-a="tab" data-id="Alerts" aria-label="Notifications">🔔<b id="badge"></b></button><button data-a="tab" data-id="Settings" aria-label="Settings">⚙️</button><button class="go" data-a="new" aria-label="New post">＋</button></div>
 </div></header>
+<<<<<<< HEAD
 
 <!-- Auth dialog -->
 <dialog id="authDialog">
@@ -74,14 +76,23 @@ html.snap{scroll-snap-type:y proximity}.reel{scroll-snap-align:start;scroll-marg
 </dialog>
 
 <main id="view"><p>Loading…</p></main><button data-a="tab" data-id="Alerts" aria-label="Notifications">🔔<b id="badge"></b></button><button data-a="tab" data-id="Settings" aria-label="Settings">⚙️</button><button class="go" data-a="new" aria-label="New post">＋</button></div></header>
+=======
+>>>>>>> 364e84ae09465fb0fa959df3dd0d7c52020191a7
 <main id="view"><p>Loading…</p></main>
 <nav></nav>
 <div id="toast" role="status"></div>
 <dialog id="sheet"><div class="row"><h2 class="grow" id="title"></h2><button data-a="close">Close</button></div><div id="list"></div><div class="row" id="send"><input id="msg" maxlength="500" aria-label="Message"><button class="go" id="sendBtn">Send</button></div></dialog>
 <dialog id="compose"><div id="post"><h2>Share something</h2><p><textarea id="cap" maxlength="300" placeholder="Caption, or just words" aria-label="Caption"></textarea></p><p id="filebox"><input type="file" id="file" accept="image/*,video/mp4,video/webm" aria-label="Photo or video"></p><canvas id="prev" hidden></canvas><p id="err" role="alert"></p><p><label><input type="checkbox" id="isStory"> Post as a 24-hour story</label><br><label><input type="checkbox" id="onlyClose"> Close friends only</label></p><div class="row"><button class="go" id="shareBtn">Share</button><button data-a="close">Cancel</button></div></div></dialog>
 <dialog id="pop"></dialog>
+<dialog id="authDialog"><form id="authForm">
+  <div class="row"><h2 class="grow" id="authTitle">Log in</h2><button type="button" data-a="close">Close</button></div>
+  <p><input type="text" id="authEmail" placeholder="Username" aria-label="Username" autocomplete="username" required></p>
+  <p><input type="password" id="authPassword" placeholder="Password" aria-label="Password" autocomplete="current-password" required></p>
+  <p id="authMsg" role="alert"></p>
+  <div class="row"><button class="go" id="authSubmit">Log in</button><button type="button" id="authToggle">Sign up instead</button></div>
+</form></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-	<script src="backend.js"></script>
+<script src="backend.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -140,7 +151,7 @@ function render(){
   $('nav').innerHTML=['Feed','Explore','Reels','Chats','Friends','Me'].map(t=>`<button data-a="tab" data-id="${t}" ${t===tab?'aria-current="page"':''}><span aria-hidden="true">${{Feed:'⌂',Explore:'✦',Reels:'▶',Chats:'✉',Friends:'☺',Me:'◉'}[t]}</span><br>${t}${t==='Friends'&&ready&&reqs().length?' ('+reqs().length+')':''}</button>`).join('');
   if(!ready)return;
   document.body.classList.toggle('out',out);document.documentElement.classList.toggle('sleep',!out&&sleeping());document.documentElement.classList.toggle('snap',tab==='Reels');
-  if(out){$('#view').innerHTML=`<div class="item"><h2>You’re logged out</h2><p>Choose an account.</p>${accounts.map((id,i)=>`<p>${btn('login',id,esc(person(id)?.uname||'Account '+(i+1)),1)}</p>`).join('')}${btn('login','','New account')}</div>`;return}
+  if(out){$('#view').innerHTML=`<div class="item"><h2>You’re logged out</h2><p>${window.GlimpseBackend.cloud?'Log in to see your feed.':'Choose an account.'}</p>${accounts.map((id,i)=>`<p>${btn('login',id,esc(person(id)?.uname||'Account '+(i+1)),1)}</p>`).join('')}${window.GlimpseBackend.cloud?btn('login','','Log in or sign up',1):btn('login','','New account')}</div>`;return}
   let h='';
   if(tab==='Settings')h+=settings();
   if(tab==='Alerts')h+='<h3>Notifications</h3>'+(notes().map(x=>`<button class="item grow" style="display:block;width:100%;text-align:left" data-a="${x.a}" data-id="${esc(x.id)}">${has('read',x.k)?'':'● '}${x.text}</button>`).join('')||'<p class="mute">You’re all caught up.</p>');
@@ -190,7 +201,7 @@ function showStory(list,i){const p=list[i],d=$('#pop');if(!p)return d.close();
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
   if(a==='close')return b.closest('dialog').close();
   if(a==='tab'){tab=id;who=null;render();return scrollTo(0,0)}
-  if(a==='login'||a==='logout'){const A=window.GlimpseBackend.auth;return (a==='login'?A.signIn(id):A.signOut()).then(()=>location.reload(),()=>toast('Couldn’t do that. Try again.'))}
+  if(a==='login'||a==='logout'){const A=window.GlimpseBackend.auth;if(a==='login'&&window.GlimpseBackend.cloud)return $('#authDialog').showModal();return (a==='login'?A.signIn(id):A.signOut()).then(()=>location.reload(),()=>toast('Couldn’t do that. Try again.'))}
   if(a==='theme'){ls('gTheme',id);theme();return render()}
   if(a==='reply'){const c=D.comments.find(c=>c.id===id);sheet.reply=c.parent||c.id;sheet.to=c.by;$('#msg').placeholder='Reply to '+raw(c.by);return $('#msg').focus()}
   if((a==='del'||a==='delc')&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again';return}
@@ -260,31 +271,26 @@ $('#shareBtn').onclick=async()=>{const text=$('#cap').value.trim(),f=$('#file').
 (async()=>{render();
   const B=window.GlimpseBackend;db=B.db;
   try{me=await B.auth.currentUser()||'';out=!me;accounts=await B.auth.accounts()}catch{$('#view').innerHTML='<p>Couldn’t reach the server. Reload to try again.</p>';return}
-  // UI update: hide/show auth button after login
-  $('#authBtn').style.display = me ? 'none' : 'inline-block';
-
+  $('#authBtn').hidden=!(out&&B.cloud);
   const got=new Set();
   setTimeout(()=>{if(!ready)$('#view').innerHTML='<p>Can’t reach your data yet. Still trying.</p>'},1e4);
   Object.keys(D).forEach(k=>{const on=rows=>{D[k]=rows;got.add(k);ready=got.size===4;render()},err=()=>toast('Couldn’t load. Reload the page to try again.');
     k==='people'?B.profiles.subscribe(on,err):db.subscribe(k,on,err)})
 })();
 
-/* ---- AUTH UI HANDLING ---- */
-let isSignUp = false;
-const authDialog = $('#authDialog');
-$('#authSubmit').onclick = async () => {
-  const email = $('#authEmail').value, pw = $('#authPassword').value;
-  try {
-    const uid = isSignUp
-      ? await window.GlimpseBackend.auth.signUp(email, pw, email.split('@')[0])
-      : await window.GlimpseBackend.auth.signIn(email, pw);
-    $('#authDialog').close();
-    toast(isSignUp ? 'Account created! You can now log in.' : `Welcome back!`);
-    $('#authBtn').style.display = 'none';
-  } catch (e) { toast(`Error: ${e.message}`); }
-};
-$('#authToggle').onclick = () => { isSignUp = !isSignUp; $('#authTitle').text(isSignUp ? 'Sign up' : 'Log in'); $('#authSubmit').text(isSignUp ? 'Sign up' : 'Log in'); };
-$('#authBtn').onclick = () => authDialog.showModal();
+// Log in and sign up
+let signingUp=false;
+$('#authBtn').onclick=()=>$('#authDialog').showModal();
+$('#authToggle').onclick=()=>{signingUp=!signingUp;const label=signingUp?'Sign up':'Log in';
+  $('#authTitle').textContent=$('#authSubmit').textContent=label;$('#authToggle').textContent=signingUp?'Log in instead':'Sign up instead';
+  $('#authPassword').autocomplete=signingUp?'new-password':'current-password';$('#authMsg').textContent=''};
+$('#authForm').onsubmit=async e=>{e.preventDefault();
+  const A=window.GlimpseBackend.auth,email=$('#authEmail').value.trim(),pw=$('#authPassword').value;
+  $('#authSubmit').disabled=true;$('#authMsg').textContent='';
+  try{if(await (signingUp?A.signUp(email,pw):A.signIn(email,pw)))return location.reload();
+    $('#authToggle').click();$('#authMsg').textContent='Check your email for a confirmation link, then log in.'}
+  catch(x){$('#authMsg').textContent=x?.message||'That didn’t work. Please try again.'}
+  $('#authSubmit').disabled=false};
 </script>
 </body>
 </html>

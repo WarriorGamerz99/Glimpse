@@ -7,7 +7,7 @@ window.GlimpseBackend = (() => {
 
 /* CONFIG: Paste your Supabase project URL and PUBLIC (anon) key here.
    Never paste your service_role (secret) key in the frontend. */
-const SUPABASE_URL = 'https://vqysggwgectzxsqjwfky.supabase.co';
+const SUPABASE_URL = 'https://vqysggwgectzxsqjwfky.supabase.co'; // Replace with your project's URL
 const SUPABASE_ANON_KEY = 'sb_publishable_e0foF9VWWJ3lKLKMXQzxmg_OVgAaU5z';
 
 const box = name => {

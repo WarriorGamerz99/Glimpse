@@ -284,7 +284,7 @@ $('#authSubmit').onclick = async () => {
   } catch (e) { toast(`Error: ${e.message}`); }
 };
 $('#authToggle').onclick = () => { isSignUp = !isSignUp; $('#authTitle').text(isSignUp ? 'Sign up' : 'Log in'); $('#authSubmit').text(isSignUp ? 'Sign up' : 'Log in'); };
-$('#loginBtn').onclick = () => authDialog.showModal();
+$('#authBtn').onclick = () => authDialog.showModal();
 </script>
 </body>
 </html>
